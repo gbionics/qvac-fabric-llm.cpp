@@ -1300,6 +1300,7 @@ struct vk_mat_mat_qjl_push_constants {
 #define MM_EPILOGUE_BIAS     0x1u
 #define MM_EPILOGUE_GELU_ERF 0x2u
 #define MM_EPILOGUE_RESIDUAL 0x4u
+#define MM_EPILOGUE_OUT_F16  0x8u
 #define MAT_VEC_FUSION_FLAGS_BIAS0 0x1
 
 #define MAT_VEC_FUSION_FLAGS_BIAS1 0x2
