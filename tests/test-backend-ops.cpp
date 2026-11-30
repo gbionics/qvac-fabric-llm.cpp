@@ -11657,18 +11657,20 @@ struct test_mul_mat_vec_fusion_alias : public test_case {
 // GGML_OP_UNARY + GGML_OP_MUL
 // MUL_MAT + ADD(bias) [+ GELU_ERF | + ADD(residual)] with a matrix src1: the GEMM epilogue fusion.
 struct test_mul_mat_epilogue_fusion : public test_case {
-    enum epilogue { BIAS, BIAS_GELU, BIAS_RESIDUAL, BIAS_RESIDUAL_FIRST };
+    enum epilogue { BIAS, BIAS_GELU, BIAS_RESIDUAL, BIAS_RESIDUAL_FIRST, BIAS_F16, BIAS_GELU_F16 };
     const ggml_type type;
     const int64_t m;
     const int64_t n;
     const int64_t k;
     const epilogue epi;
+    const ggml_type type_b;
 
-    test_mul_mat_epilogue_fusion(ggml_type type, int64_t m, int64_t n, int64_t k, epilogue epi)
-        : type(type), m(m), n(n), k(k), epi(epi) {}
+    test_mul_mat_epilogue_fusion(ggml_type type, int64_t m, int64_t n, int64_t k, epilogue epi,
+                                 ggml_type type_b = GGML_TYPE_F32)
+        : type(type), m(m), n(n), k(k), epi(epi), type_b(type_b) {}
 
     std::string vars() override {
-        return VARS_TO_STR5(type, m, n, k, (int) epi);
+        return VARS_TO_STR6(type, m, n, k, (int) epi, type_b);
     }
 
     std::string op_desc(ggml_tensor * t) override {
@@ -11684,7 +11686,7 @@ struct test_mul_mat_epilogue_fusion : public test_case {
 
     ggml_tensor * build_graph(ggml_context * ctx) override {
         ggml_tensor * w = ggml_new_tensor_2d(ctx, type, k, m);
-        ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, k, n);
+        ggml_tensor * x = ggml_new_tensor_2d(ctx, type_b, k, n);
         ggml_tensor * bias = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, m);
         // created first, so it is ordered before the MUL_MAT like a layer input
         ggml_tensor * residual = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, m, n);
@@ -11694,12 +11696,15 @@ struct test_mul_mat_epilogue_fusion : public test_case {
         ggml_set_name(residual, "residual");
 
         ggml_tensor * out = ggml_add(ctx, ggml_mul_mat(ctx, w, x), bias);
-        if (epi == BIAS_GELU) {
+        if (epi == BIAS_GELU || epi == BIAS_GELU_F16) {
             out = ggml_gelu_erf(ctx, out);
         } else if (epi == BIAS_RESIDUAL) {
             out = ggml_add(ctx, out, residual);
         } else if (epi == BIAS_RESIDUAL_FIRST) {
             out = ggml_add(ctx, residual, out);
+        }
+        if (epi == BIAS_F16 || epi == BIAS_GELU_F16) {
+            out = ggml_cast(ctx, out, GGML_TYPE_F16);
         }
         ggml_set_name(out, "out");
         return out;
@@ -17471,11 +17476,16 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     // GEMM epilogue fusion: aligned and ragged shapes (full coopmat tiles and edge tiles)
     for (ggml_type type : { GGML_TYPE_F16, GGML_TYPE_F32 }) {
         for (auto epi : { test_mul_mat_epilogue_fusion::BIAS, test_mul_mat_epilogue_fusion::BIAS_GELU,
-                          test_mul_mat_epilogue_fusion::BIAS_RESIDUAL, test_mul_mat_epilogue_fusion::BIAS_RESIDUAL_FIRST }) {
+                          test_mul_mat_epilogue_fusion::BIAS_RESIDUAL, test_mul_mat_epilogue_fusion::BIAS_RESIDUAL_FIRST,
+                          test_mul_mat_epilogue_fusion::BIAS_F16, test_mul_mat_epilogue_fusion::BIAS_GELU_F16 }) {
             test_cases.emplace_back(new test_mul_mat_epilogue_fusion(type, 128, 512, 128, epi));
             test_cases.emplace_back(new test_mul_mat_epilogue_fusion(type, 512, 300, 128, epi));
             test_cases.emplace_back(new test_mul_mat_epilogue_fusion(type, 159, 77, 96, epi));
             test_cases.emplace_back(new test_mul_mat_epilogue_fusion(type, 64, 2400, 192, epi));
+            // F16 activations, as written by an F16 epilogue
+            test_cases.emplace_back(new test_mul_mat_epilogue_fusion(type, 128, 512, 128, epi, GGML_TYPE_F16));
+            test_cases.emplace_back(new test_mul_mat_epilogue_fusion(type, 159, 77, 96, epi, GGML_TYPE_F16));
+            test_cases.emplace_back(new test_mul_mat_epilogue_fusion(type, 128, 19200, 512, epi, GGML_TYPE_F16));
         }
     }
 
