@@ -24,6 +24,8 @@ struct vk_mat_mat_push_constants {
     uint32_t broadcast3_mp;
     uint32_t div_Ls0;
     uint32_t div_Ls1;
+    // MM_EPILOGUE_* bits: the dispatch also applies the fused ADD(bias) [+ GELU_ERF | + ADD(residual)] before the store.
+    uint32_t fusion_flags;
 };
 
 struct vk_mat_mat_stream_k_fixup_push_constants {
